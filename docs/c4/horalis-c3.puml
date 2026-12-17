@@ -1,0 +1,56 @@
+@startuml horalis-c3
+!include <C4/C4_Component>
+
+title Horalis - C3 Componentes da Aplicação Laravel (estado atual)
+
+Container(nginx, "Servidor web", "nginx")
+ContainerDb(db, "Banco de dados", "PostgreSQL")
+ContainerDb(redis, "Redis", "Redis")
+ContainerDb(s3, "Armazenamento de objetos", "S3")
+Container(worker, "Worker", "Laravel queue:work")
+System_Ext(whatsapp, "WhatsApp Cloud API (Meta)")
+System_Ext(twilio, "Twilio (SMS)")
+
+Container_Boundary(app, "Aplicação Laravel (app, worker e scheduler usam o mesmo código)") {
+  Component(painel, "Controllers do painel", "Laravel Controllers + Blade", "Agenda, agendamentos, pacientes, profissionais, anexos, lista de espera, login")
+  Component(api, "API v1", "Api\\V1 Controllers + AgendamentoResource", "Token, horários, agendamentos (criar, reagendar, listar, cancelar)")
+  Component(auth, "Autenticação", "Sessão (guard web) + Laravel Sanctum", "Equipe por sessão; paciente por token opaco")
+  Component(tenancy, "Tenancy", "IdentificarTenant, TenantContext, TenantScope, BelongsToTenant", "Identifica a clínica e aplica o escopo global por tenant_id")
+  Component(disp, "Disponibilidade", "App\\Agenda\\Disponibilidade", "Calcula horários livres")
+  Component(models, "Models Eloquent", "Eloquent", "Tenant, User, Paciente, Agendamento, Anexo, Profissional, Servico, Disponibilidade, Bloqueio, ListaEspera")
+  Component(cripto, "Criptografia", "Cast encrypted + HashCpf", "CPF e notas cifrados; cpf_hash HMAC para busca")
+  Component(anexos, "ArmazenamentoAnexos", "Flysystem S3", "Grava anexos e gera URL temporária de 10 min")
+  Component(eventos, "Eventos de status", "AgendamentoStatusAlterado + listeners", "Registra a mudança no log e avisa a lista de espera")
+  Component(enfileirar, "EnfileirarLembretes", "Comando Artisan", "Seleciona os lembretes das próximas 24h no fuso da clínica")
+  Component(job, "EnviarLembreteAgendamento", "Job na fila notificacoes", "Monta a mensagem e chama o canal")
+  Component(canais, "Canais de lembrete", "CanalLembrete, FabricaDeCanais, CanalComFallback, WhatsAppCloud, SmsTwilio, LogCanal", "WhatsApp com fallback para SMS")
+  Component(relatorio, "Relatório de faltas", "Comando Artisan relatorios:faltas", "Faltas por profissional no mês")
+}
+
+Rel(nginx, painel, "Requisições do painel", "FastCGI")
+Rel(nginx, api, "Requisições /api/v1", "FastCGI")
+Rel(painel, auth, "Exige login")
+Rel(api, auth, "Exige token")
+Rel(auth, redis, "Sessões", "RESP")
+Rel(painel, tenancy, "Middleware tenant")
+Rel(api, tenancy, "Middleware tenant")
+Rel(painel, disp, "Usa")
+Rel(api, disp, "Usa")
+Rel(painel, anexos, "Upload e download")
+Rel(painel, models, "Usa")
+Rel(api, models, "Usa")
+Rel(models, tenancy, "Escopo global por tenant_id")
+Rel(models, cripto, "Cifra e decifra campos")
+Rel(models, eventos, "Dispara ao mudar status")
+Rel(models, db, "Lê e grava", "SQL")
+Rel(anexos, s3, "put e temporaryUrl", "HTTPS")
+Rel(enfileirar, models, "Consulta agendamentos")
+Rel(enfileirar, redis, "Cache::add e dispatch", "RESP")
+Rel(worker, job, "Executa")
+Rel(job, canais, "enviar(paciente, mensagem)")
+Rel(canais, whatsapp, "Template de lembrete", "HTTPS")
+Rel(canais, twilio, "SMS", "HTTPS")
+Rel(relatorio, models, "Consulta")
+
+SHOW_LEGEND()
+@enduml

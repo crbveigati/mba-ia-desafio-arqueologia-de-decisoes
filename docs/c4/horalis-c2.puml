@@ -1,0 +1,41 @@
+@startuml horalis-c2
+!include <C4/C4_Container>
+
+title Horalis - C2 Containers (estado atual)
+
+Person(equipe, "Equipe da clínica", "Admin, recepção e profissionais")
+Person(paciente, "Paciente")
+System_Ext(app, "App do paciente", "Mobile, cliente da API v1")
+System_Ext(whatsapp, "WhatsApp Cloud API (Meta)")
+System_Ext(twilio, "Twilio (SMS)")
+System_Ext(sentry, "Sentry")
+
+System_Boundary(horalis, "Horalis") {
+  Container(nginx, "Servidor web", "nginx", "Recebe HTTP, serve public/ e repassa PHP ao app")
+  Container(web, "Aplicação", "PHP 8.2, Laravel 10, PHP-FPM", "Painel Blade, API /api/v1, tenancy por tenant_id")
+  Container(worker, "Worker", "Laravel queue:work", "Processa as filas notificacoes e default: envio de lembretes")
+  Container(scheduler, "Scheduler", "Laravel schedule:work", "Roda lembretes:enfileirar a cada 10 minutos")
+  ContainerDb(db, "Banco de dados", "PostgreSQL 16 (RDS em produção)", "Schema único com tenant_id; CPF e notas clínicas cifrados")
+  ContainerDb(redis, "Redis", "Redis 7 (ElastiCache em produção)", "Filas, cache, sessões e travas de lembrete")
+  ContainerDb(s3, "Armazenamento de objetos", "S3 (s3mock em dev)", "Anexos dos agendamentos, bucket horalis-anexos")
+}
+
+Rel(equipe, nginx, "Usa o painel", "HTTPS")
+Rel(paciente, app, "Usa", "Interface do app mobile")
+Rel(app, nginx, "Chama a API v1", "HTTPS/JSON, Bearer token Sanctum")
+Rel(nginx, web, "Repassa requisições PHP", "FastCGI")
+Rel(web, db, "Lê e grava", "SQL/TCP (pdo_pgsql)")
+Rel(web, redis, "Sessões, cache e enfileira jobs", "RESP/TCP (predis)")
+Rel(web, s3, "Grava anexos e assina URLs", "HTTPS (API S3)")
+Rel(equipe, s3, "Baixa anexo por URL pré-assinada", "HTTPS")
+Rel(scheduler, db, "Seleciona agendamentos", "SQL/TCP (pdo_pgsql)")
+Rel(scheduler, redis, "Despacha jobs e trava duplicados", "RESP/TCP (predis)")
+Rel(worker, redis, "Consome a fila notificacoes", "RESP/TCP (predis)")
+Rel(worker, db, "Lê agendamento e grava lembrete_enviado_em", "SQL/TCP (pdo_pgsql)")
+Rel(worker, whatsapp, "Envia lembrete (canal principal)", "HTTPS/JSON (Graph API)")
+Rel(worker, twilio, "Envia SMS (fallback)", "HTTPS (REST Twilio)")
+Rel(web, sentry, "Reporta erros", "HTTPS (SDK Sentry)")
+Rel(worker, sentry, "Reporta erros", "HTTPS (SDK Sentry)")
+
+SHOW_LEGEND()
+@enduml
